@@ -345,6 +345,20 @@ textarea{resize:vertical;min-height:58px}
 .modal-card p{margin:0 0 10px}
 .modal-card .row{margin-top:14px}
 .modal-card .row>*{flex:1}
+
+/* v2.1: barra inferior solo al final, franja de progreso, última vez */
+.bar{position:fixed;left:0;right:0;bottom:0;transform:translateY(105%);transition:transform .25s ease;visibility:hidden}
+.bar.show{transform:none;visibility:visible}
+#view-log .wrap{padding-bottom:calc(110px + env(safe-area-inset-bottom,0px))}
+.fab{bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+body.barOn .fab{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+.pstrip{position:relative;z-index:1;display:flex;align-items:center;gap:10px;padding:6px 0 8px;font:400 15px/1 var(--display);letter-spacing:.02em;color:var(--gold)}
+.pstrip[hidden]{display:none}
+.pstrip>span{white-space:nowrap}
+.pbar{flex:1;height:8px;background:rgba(255,255,255,.22);border:2px solid #fff}
+.pbar i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
+.last{margin-top:4px;font-size:13px;font-weight:600;color:var(--red)}
+@media (prefers-color-scheme:dark){.last{color:var(--gold)}}
 </style>
 </head>
 <body>
@@ -360,6 +374,7 @@ textarea{resize:vertical;min-height:58px}
       </div>
       <span class="week" id="week"></span>
     </div>
+    <div class="pstrip" id="pstrip" hidden><span id="pstrip-t"></span><div class="pbar"><i id="pstrip-b"></i></div></div>
   </div>
 </header>
 
@@ -631,7 +646,10 @@ var draft=load(KEY_D,null);
 if(!draft||draft.day!==todayISO()||!draft.log||!draft.warm) draft=newDraft();
 if(!SESSIONS.some(function(s){return s.id===draft.session})) draft.session=defaultSession();
 if(PLAN.semanas.every(function(w){return w.n!==draft.week})) draft.week=defaultWeek();
-function saveDraft(){ store(KEY_D,draft); }
+function saveDraft(){
+  if(!draft.start&&(Object.keys(draft.log).length||Object.keys(draft.warm).length)) draft.start=Date.now();
+  store(KEY_D,draft); updateStrip();
+}
 
 /* ----- estado de un ejercicio ----- */
 function defaultSets(ex){var a=[];for(var i=0;i<ex.sets;i++)a.push({r:ex.reps,k:ex.kg,d:false});return a;}
@@ -826,6 +844,21 @@ function panelHTML(ex,en){
     '<button type="button" class="secondary danger" data-xa="skip" data-exid="'+ex.id+'">No lo hice</button></div></div>';
   return h;
 }
+function lastTime(ex){
+  var best=null;
+  sessions.forEach(function(r){
+    if(r.date>=draft.date&&r.date!==draft.date) return;
+    (r.items||[]).forEach(function(it){
+      if(it.id===ex.id&&it.t===ex.title&&it.st!=='skip'&&(!best||cmpDesc(r,best.r)<0)) best={r:r,it:it};
+    });
+  });
+  return best;
+}
+function lastHTML(ex){
+  var l=lastTime(ex); if(!l||l.r.date===draft.date&&!l.r.savedAt) return '';
+  var it=l.it, t=(it.st==='ok')?'según pauta':shortSum(it).replace(/ · (Fácil|Bien|Duro)$/,'');
+  return '<div class="last">Última vez ('+esc(shortDate(l.r.date))+'): '+esc(t)+(it.feel?' · '+FEEL[it.feel]:'')+'</div>';
+}
 function exHTML(ex){
   var en=draft.log[ex.id]||null, st=en?en.status:'';
   /* fila compacta cuando ya está terminado */
@@ -836,7 +869,7 @@ function exHTML(ex){
       '<span class="tick" aria-hidden="true">'+(it.st==='skip'?'✗':it.st==='mod'?'±':'✓')+'</span><span class="tx"><b>'+esc(ex.title)+'</b><span class="sum">'+esc(shortSum(it))+'</span></span>'+mini+'</button></div></div>';
   }
   var h='<div class="ex" data-exid="'+ex.id+'"><div class="ex-num">'+esc(ex.num)+'<span class="kj" aria-hidden="true">'+(KJ[ex.kind]||'')+'</span></div><div>'+
-    '<span class="ex-title">'+esc(ex.title)+'</span><div class="main">'+esc(ex.main)+'</div>'+(ex.restTxt?'<div class="meta">Descanso '+esc(ex.restTxt)+'</div>':'');
+    '<span class="ex-title">'+esc(ex.title)+'</span><div class="main">'+esc(ex.main)+'</div>'+(ex.restTxt?'<div class="meta">Descanso '+esc(ex.restTxt)+'</div>':'')+lastHTML(ex);
   h+=restHTML(ex);
   h+='<div class="act"><button type="button" class="ok" data-xa="ok" data-exid="'+ex.id+'" aria-pressed="'+(st==='ok')+'">'+(st==='ok'?'✓ Hecho como manda':'Hecho como manda')+'</button>'+
     '<button type="button" class="mod" data-xa="mod" data-exid="'+ex.id+'" aria-pressed="'+(st==='mod')+'">Ajustar</button></div>';
@@ -897,7 +930,28 @@ function renderExercises(){
   var nt=$('#in-notes'); if(nt) nt.value=draft.notes||'';
   fillNotes(box); markCur(); renderDuration(); updateProgress();
 }
+function elapsedMin(){ return draft.start?Math.max(0,Math.round((Date.now()-draft.start)/60000)):0; }
+function updateStrip(){
+  var el=$('#pstrip'); if(!el) return;
+  var s=findSession(draft.session), n=0, N=s.exercises.length;
+  s.exercises.forEach(function(e){ if(isDone(draft.log[e.id])) n++; });
+  var show=!!draft.start&&$('#view-log').hidden===false;
+  el.hidden=!show; if(!show) return;
+  var pct=N?Math.round(100*n/N):0;
+  $('#pstrip-t').textContent=(N?n+'/'+N+' ejercicios':'En marcha')+' · '+elapsedMin()+' min';
+  $('#pstrip-b').style.width=pct+'%';
+}
+function updateBar(){
+  var b=$('.bar'); if(!b) return;
+  var s=findSession(draft.session), N=s.exercises.length, all=N>0&&s.exercises.every(function(e){return isDone(draft.log[e.id])});
+  var near=(window.innerHeight+window.scrollY)>=document.documentElement.scrollHeight-420;
+  var on=near||all||N===0;
+  b.classList.toggle('show',on); document.body.classList.toggle('barOn',on);
+}
+window.addEventListener('scroll',updateBar,{passive:true}); window.addEventListener('resize',updateBar);
+setInterval(updateStrip,20000);
 function updateProgress(){
+  updateStrip(); setTimeout(updateBar,0);
   var s=findSession(draft.session), el=$('#progress');
   if(!s.exercises.length){ el.textContent='Sesión libre'; return; }
   var n=0,adj=0;
@@ -1204,7 +1258,7 @@ function doSave(){
     id:String(Date.now()),savedAt:Date.now(),date:draft.date,session:s.id,sessionName:s.name,short:s.short,day:s.day,planId:PLAN.id,week:draft.week,
     sleep:draft.sleep,energy:draft.energy,legs:draft.legs,molestias:draft.molestias.trim(),
     warm:wl.length?{done:warmDone(s,draft.warm),total:wl.length}:null,
-    items:items,total:s.exercises.length,notes:(draft.notes||'').trim(),rpe:draft.rpe,duration:draft.duration,obs:draft.obs.trim()
+    items:items,total:s.exercises.length,notes:(draft.notes||'').trim(),rpe:draft.rpe,duration:(draft.duration===''||draft.duration==null)?(elapsedMin()>=5?String(elapsedMin()):''):draft.duration,obs:draft.obs.trim()
   };
   sessions.push(rec);
   var ok=store(KEY_S,sessions);
@@ -1246,7 +1300,7 @@ function openTab(w){
   if(w==='hist') renderHistory();
   if(w==='plan'){ renderPlanHead(); renderPlanBody(); renderPlanTools(); }
   if(w==='log'){ if(SET.awake&&Object.keys(draft.log).length) takeWake(); } else if(!timer) releaseWake();
-  window.scrollTo(0,0);
+  window.scrollTo(0,0); updateStrip(); setTimeout(updateBar,0);
 }
 $('#tab-log').addEventListener('click',function(){openTab('log')});
 $('#tab-plan').addEventListener('click',function(){openTab('plan')});
@@ -1595,7 +1649,7 @@ $('#list').addEventListener('click',async function(ev){
 var LINES=['Cada serie cuenta. Hoy también.','Más rápido que ayer.','El rebote se entrena.','Constancia: tu mejor remate.','Un entreno más, un paso más cerca.','Con calma y sin parar.'];
 var nowD=new Date(), doy=Math.floor((nowD-new Date(nowD.getFullYear(),0,0))/86400000);
 $('#tagline').textContent=LINES[doy%LINES.length];
-renderForm(); renderFab();
+renderForm(); renderFab(); updateStrip(); updateBar();
 if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){
   window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
 }
