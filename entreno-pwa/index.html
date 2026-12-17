@@ -359,6 +359,19 @@ body.barOn .fab{bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 .pbar i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
 .last{margin-top:4px;font-size:13px;font-weight:600;color:var(--red)}
 @media (prefers-color-scheme:dark){.last{color:var(--gold)}}
+
+/* v2.2: sin desbordes en iPhone (fecha cortada y arrastre lateral) */
+html{overflow-x:hidden;overscroll-behavior-x:none;max-width:100%}
+body{overflow-x:clip;max-width:100%;position:relative}
+input[type="date"]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;max-width:100%;text-align:left;line-height:1.3;height:50px;margin:0}
+input[type="date"]::-webkit-date-and-time-value{text-align:left;min-height:1.3em;margin:0;padding:0}
+input[type="date"]::-webkit-datetime-edit{padding:0;max-width:100%}
+input[type="date"]::-webkit-calendar-picker-indicator{margin-left:4px;padding:0}
+.field,.block,.wrap{min-width:0;max-width:100%}
+.top,.top-in{max-width:100%}
+.top::after{right:0;max-width:30%;overflow:hidden}
+img,svg,table{max-width:100%}
+textarea,input{max-width:100%}
 </style>
 </head>
 <body>
@@ -623,7 +636,7 @@ function warmDone(s,w){ return warmList(s).filter(function(x){return w[x.it.id]}
 /* =====================================================================
    AJUSTES, BORRADOR Y SESIONES GUARDADAS
    ===================================================================== */
-var SET=Object.assign({autoRest:true,awake:true,bgAudio:false,dismissed:{}},load(KEY_SET,{}));
+var SET=Object.assign({autoRest:true,awake:true,bgAudio:false,sound:'cuca',dismissed:{}},load(KEY_SET,{}));
 function saveSet(){ store(KEY_SET,SET); }
 
 function defaultSession(){
@@ -1100,6 +1113,14 @@ var restSel=+load(KEY_REST,90)||90;
 var PRESETS=[30,60,90,120,180,240];
 function remaining(){return timer?Math.max(0,Math.ceil((timer.end-Date.now())/1000)):0}
 
+/* La Cucaracha (canción tradicional mexicana): do do do fa la · do do do fa la · fa fa mi mi re re do */
+var C5=523.25,D5=587.33,E5=659.25,F5=698.46,A5=880;
+var SOUNDS={
+  cuca:[[C5,.13],[0,.03],[C5,.13],[0,.03],[C5,.13],[0,.03],[F5,.3],[0,.04],[A5,.45],[0,.25],
+        [C5,.13],[0,.03],[C5,.13],[0,.03],[C5,.13],[0,.03],[F5,.3],[0,.04],[A5,.45],[0,.25],
+        [F5,.2],[0,.03],[F5,.2],[0,.03],[E5,.2],[0,.03],[E5,.2],[0,.03],[D5,.2],[0,.03],[D5,.2],[0,.03],[C5,.6],[0,.9]],
+  pitido:[[988,.16],[0,.08],[988,.16],[0,.08],[1319,.34],[0,.7]]
+};
 function wavUrl(seq,vol){
   var sr=22050, n=0; seq.forEach(function(s){n+=Math.round(s[1]*sr)});
   var buf=new ArrayBuffer(44+n*2), v=new DataView(buf);
@@ -1119,7 +1140,7 @@ function wavUrl(seq,vol){
 function ensureAudio(){
   try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
   if(!alarmEl){
-    alarmEl=new Audio(wavUrl([[988,.16],[0,.08],[988,.16],[0,.08],[1319,.34],[0,.7]],0.95)); alarmEl.loop=true; alarmEl.preload='auto';
+    alarmEl=new Audio(wavUrl(SOUNDS[SET.sound]||SOUNDS.cuca,0.95)); alarmEl.loop=true; alarmEl.preload='auto';
     bgEl=new Audio(wavUrl([[0,1]],0)); bgEl.loop=true; bgEl.preload='auto';
   }
 }
@@ -1339,6 +1360,7 @@ function renderPlanTools(){
     togHTML('autoRest','Descanso automático','Al marcar una serie como hecha, arranca la cuenta atrás del ejercicio.')+
     togHTML('awake','Mantener la pantalla encendida','Evita que el iPhone se bloquee mientras entrenas, para que suene la alarma.')+
     togHTML('bgAudio','Alarma con pantalla bloqueada (experimental)','Mantiene un audio silencioso durante el descanso. Puede no funcionar en todos los iPhone: pruébalo antes.')+
+    '<h3>Sonido de la alarma</h3><div class="chips" style="grid-template-columns:1fr 1fr">'+[['cuca','La Cucaracha'],['pitido','Pitido clásico']].map(function(x){return '<button type="button" data-snd="'+x[0]+'" aria-pressed="'+(SET.sound===x[0])+'" style="font-size:16px">'+x[1]+'</button>'}).join('')+'</div>'+
     '<div class="row"><button type="button" class="secondary" data-pa="test-alarm">Probar la alarma</button></div>'+
     '<h3>Copia de seguridad</h3><p class="note" style="margin-top:0">Guarda tus sesiones y el plan en un archivo. Hazla de vez en cuando y antes de borrar datos del navegador.</p>'+
     '<div class="row"><button type="button" class="secondary" data-pa="backup">Guardar copia</button><button type="button" class="secondary" data-pa="restore">Restaurar copia</button></div>'+
@@ -1348,6 +1370,7 @@ function renderPlanTools(){
 var planArm=null, pendingPlan=null, pendingBak=null;
 $('#plan-tools').addEventListener('click',function(ev){
   var t=ev.target.closest('button'); if(!t) return;
+  if(t.hasAttribute('data-snd')){ SET.sound=t.getAttribute('data-snd'); saveSet(); alarmEl=null; renderPlanTools(); return; }
   if(t.hasAttribute('data-set')){ var k=t.getAttribute('data-set'); SET[k]=!SET[k]; saveSet(); if(k==='awake'){ if(SET.awake) takeWake(); else if(!timer) releaseWake(); } renderPlanTools(); return; }
   var a=t.getAttribute('data-pa'); if(!a) return;
   if(a==='plan') $('#f-plan').click();
