@@ -503,6 +503,11 @@ body.barOn .spotbtn{bottom:calc(94px + env(safe-area-inset-bottom,0px))}
 #sp-img{width:150px;height:150px;animation:spin .6s cubic-bezier(.2,1.3,.4,1) both}
 @keyframes spin{from{transform:scale(.7);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){#sp-img{animation:none}}
+
+.bk{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:10px 14px 0;padding:8px 10px;background:#FFF3C4;border:3px solid #0A0A0A;box-shadow:3px 3px 0 var(--sh);font:600 13px/1.25 var(--body,sans-serif);color:#0A0A0A}
+.bk[hidden]{display:none}
+.bk button{flex:none;background:#0A0A0A;color:var(--gold);border:0;padding:8px 10px;font:400 15px/1 var(--display);cursor:pointer}
+#win-bk{width:100%;margin-bottom:4px}
 </style>
 </head>
 <body>
@@ -525,7 +530,8 @@ body.barOn .spotbtn{bottom:calc(94px + env(safe-area-inset-bottom,0px))}
 
 <section id="view-log">
   <div class="wrap">
-    <div id="banner"></div>
+    <div id="bk" class="bk" hidden></div>
+<div id="banner"></div>
     <div class="mascot" id="mascot" data-l="0"><div class="mascot-art" id="mascot-art"></div><div class="mascot-tx"><b>SHIRO</b><em id="mascot-ph"></em><span id="mascot-msg"></span><div class="mlv" id="mlv" aria-hidden="true"><i></i><i></i><i></i><i></i></div></div></div>
     <div class="block">
       <h2>Antes de empezar<span class="kj" aria-hidden="true">準備</span></h2>
@@ -1256,7 +1262,7 @@ function weekCount(){
   var a=isoOf(new Date(d.getFullYear(),d.getMonth(),d.getDate()-day)), b=isoOf(new Date(d.getFullYear(),d.getMonth(),d.getDate()-day+6));
   return sessions.filter(function(s){return s.date>=a&&s.date<=b}).length;
 }
-function updateWeek(){ var el=$('#week'); if(el) el.innerHTML='Esta semana <b>'+weekCount()+'</b>'; }
+function updateWeek(){ var el=$('#week'); if(el) el.innerHTML='Esta semana <b>'+weekCount()+'</b>'; if(typeof updateBk==='function') updateBk(); }
 function celebrate(rec){
   var cum=cumplimiento(rec), n=weekCount(), c=counts(rec), msg;
   var allOk=rec.total>0&&c.ok===rec.total;
@@ -1269,12 +1275,13 @@ function celebrate(rec){
   w.className='win'; w.setAttribute('role','dialog'); w.setAttribute('aria-modal','true'); w.setAttribute('aria-labelledby','win-t');
   w.innerHTML='<div class="win-card"><div class="sfx" aria-hidden="true">ドン!</div><div class="win-mascot"><img src="'+IMG.s0+'" alt="Shiro"></div><h2 id="win-t">¡Sesión completa!</h2><p class="win-msg">'+esc(msg)+'</p>'+
     '<div class="win-stats"><span><b>'+rec.rpe+'</b>RPE</span>'+(rec.duration?'<span><b>'+esc(rec.duration)+'</b>minutos</span>':'')+'<span><b>'+n+'</b>esta semana</span></div>'+
-    (cum?'<p class="win-cum">'+esc(cum)+'</p>':'')+'<button type="button" class="primary" id="win-ok">Seguir</button></div>';
+    (cum?'<p class="win-cum">'+esc(cum)+'</p>':'')+'<button type="button" class="secondary" id="win-bk">💾 Guardar copia en el móvil</button><p class="note" style="margin:6px 0 10px">En Archivos, elige <b>entreno-copia.json</b> y pulsa <b>Reemplazar</b>: así el archivo siempre tiene todos tus entrenos.</p><button type="button" class="primary" id="win-ok">Seguir</button></div>';
   document.body.appendChild(w);
   function onKey(e){ if(e.key==='Escape') close(); }
   function close(){ if(w.parentNode) w.parentNode.removeChild(w); document.removeEventListener('keydown',onKey); }
   document.addEventListener('keydown',onKey);
   var ok=w.querySelector('#win-ok'); ok.addEventListener('click',close); ok.focus();
+  w.querySelector('#win-bk').addEventListener('click',function(){ doBackup(); });
 }
 
 /* =====================================================================
@@ -1473,6 +1480,8 @@ function stopAlarm(){
   if(!SET.awake) releaseWake(); renderFab();
 }
 $('#fab').addEventListener('click',openSheet);
+document.addEventListener('click',function(e){ if(e.target&&e.target.id==='bk-btn') doBackup(); });
+updateBk();
 $('#spot').addEventListener('click',function(){ location.href='spotify://'; });
 $('#sheet-x').addEventListener('click',closeSheet);
 $('#sheet').addEventListener('click',function(ev){
@@ -1668,9 +1677,18 @@ $('#f-bak').addEventListener('change',function(ev){
       '<div class="row"><button type="button" class="primary" data-md="bak-ok">Restaurar</button><button type="button" class="secondary" data-md="no">Cancelar</button></div>');
   });
 });
-function doBackup(){
+async function doBackup(){
   var data=JSON.stringify({app:'entreno',version:1,exportado:new Date().toISOString(),plan:PLAN_RAW,sesiones:sessions});
-  saveFile('copia-entreno-'+todayISO()+'.json',data,'application/json');
+  /* nombre fijo: al guardarlo en Archivos con el mismo nombre, iOS ofrece "Reemplazar" y la copia se actualiza */
+  var ok=await saveFile('entreno-copia.json',data,'application/json');
+  if(ok){ SET.lastBackup=sessions.length; SET.lastBackupAt=new Date().toISOString(); saveSet(); }
+  updateBk(); return ok;
+}
+function updateBk(){
+  var el=$('#bk'); if(!el) return;
+  var n=sessions.length-(SET.lastBackup||0);
+  if(sessions.length&&n>0){ el.hidden=false; el.innerHTML='<span>⚠ '+(SET.lastBackupAt?n+(n===1?' sesión nueva sin copia':' sesiones nuevas sin copia'):sessions.length+(sessions.length===1?' sesión sin copia':' sesiones sin copia')+' de seguridad')+'</span><button type="button" id="bk-btn">Guardar copia</button>'; }
+  else el.hidden=true;
 }
 function doUpdate(){
   toast('Buscando actualización…');
@@ -1862,18 +1880,18 @@ async function saveFile(name,data,mime){
   try{ dl=(window.claude&&window.claude.use)?await window.claude.use('downloads'):null; }catch(e){}
   if(dl){
     try{ await dl.save({filename:name,data:data}); }
-    catch(e){ if(!(e&&e.code==='declined')) toast('No se pudo guardar el archivo. Prueba otra vez.'); }
-    return;
+    catch(e){ if(!(e&&e.code==='declined')) toast('No se pudo guardar el archivo. Prueba otra vez.'); return false; }
+    return true;
   }
   var blob=(data instanceof Blob)?new Blob([data],{type:type}):new Blob([data],{type:type});
   try{
     var file=new File([blob],name,{type:type});
-    if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file],title:name}); return; }
-  }catch(e){ if(e&&e.name==='AbortError') return; }
+    if(navigator.canShare&&navigator.canShare({files:[file]})){ await navigator.share({files:[file],title:name}); return true; }
+  }catch(e){ if(e&&e.name==='AbortError') return false; }
   try{
     var a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click();
-    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },1500); toast('Archivo descargado');
-  }catch(e){ toast('No se pudo guardar el archivo.'); }
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },1500); toast('Archivo descargado'); return true;
+  }catch(e){ toast('No se pudo guardar el archivo.'); return false; }
 }
 function exportList(){ var l=filtered(); if(!l.length){ toast('No hay sesiones en este periodo'); return null; } return l; }
 function stamp(){ return histPeriod+'-'+todayISO(); }
