@@ -1327,22 +1327,31 @@ function soundSeq(id){
   if(SOUNDS2[id]) return SOUNDS2[id];
   return (SOUNDS[id]||SOUNDS.cuca).map(function(s){return [s[0],s[1],'old']});
 }
-var prevEl=null;
+var prevEl=null, alarmBuf=null, alarmSrcNode=null;
+function mkAC(){ var C=window.AudioContext||window.webkitAudioContext; return C?new C():null; }
+function decodeSnd(ctx,id,cb){
+  try{
+    fetch(wavUrl(soundSeq(id),0.95)).then(function(r){return r.arrayBuffer()}).then(function(ab){
+      var done=false; function ok(b){ if(!done){done=true;cb(b)} }
+      var p=ctx.decodeAudioData(ab,ok,function(){ if(!done){done=true;cb(null)} }); if(p&&p.then) p.then(ok,function(){ if(!done){done=true;cb(null)} });
+    }).catch(function(){cb(null)});
+  }catch(e){cb(null)}
+}
 function previewSound(id){
-  try{ if(prevEl) prevEl.pause(); prevEl=new Audio(wavUrl(soundSeq(id),0.9)); prevEl.play(); }catch(e){}
+  /* vista previa con WebAudio de un solo uso: no deja nada abierto en Spotify/Centro de control */
+  try{
+    var c=mkAC(); if(!c) return; c.resume();
+    decodeSnd(c,id,function(b){ if(!b){ try{c.close()}catch(e){} return; }
+      var s=c.createBufferSource(); s.buffer=b; s.connect(c.destination); s.start(0);
+      setTimeout(function(){ try{s.stop()}catch(e){} try{c.close()}catch(e){} },Math.min(4000,b.duration*1000+100)); });
+  }catch(e){}
 }
-function ensureAudio(){
-  if(!alarmEl){
-    alarmSrc=wavUrl(soundSeq(SET.sound),0.95); alarmEl=new Audio(wavUrl([[0,.3]],0)); alarmEl.loop=true; alarmEl.preload='auto';
-    bgEl=new Audio(wavUrl([[0,1]],0)); bgEl.loop=true; bgEl.preload='auto';
-  }
-}
+function ensureAudio(){ }
 function unlockAudio(){
-  ensureAudio();
-  [alarmEl].forEach(function(a){
-    try{ a.muted=true; a.volume=0; var p=a.play(); if(p&&p.then) p.then(function(){a.pause();a.currentTime=0;a.muted=false;a.volume=1}).catch(function(){a.muted=false}); else {a.pause();a.muted=false;a.volume=1} }catch(e){}
-  });
-  try{ var C=window.AudioContext||window.webkitAudioContext; if(C){ if(!AC) AC=new C(); if(AC.state!=='running') AC.resume(); } }catch(e){}
+  try{
+    if(!AC||AC.state==='closed'){ AC=mkAC(); alarmBuf=null; }
+    if(AC){ if(AC.state!=='running') AC.resume(); if(!alarmBuf) decodeSnd(AC,SET.sound,function(b){ alarmBuf=b; }); }
+  }catch(e){}
 }
 function beep(t,f,d,vol){
   var o=AC.createOscillator(), g=AC.createGain();
@@ -1361,7 +1370,7 @@ function takeWake(){
 }
 function releaseWake(){ try{ if(wake){ wake.release(); wake=null; } }catch(e){} }
 function bgStart(){
-  if(!SET.bgAudio||!bgEl) return;
+  return;
   try{ bgEl.muted=false; var p=bgEl.play(); if(p&&p.catch) p.catch(function(){}); }catch(e){}
   try{ if('mediaSession' in navigator){ navigator.mediaSession.metadata=new MediaMetadata({title:'Descanso en marcha',artist:'Registro de entreno'}); } }catch(e){}
 }
@@ -1424,19 +1433,27 @@ function startAlarm(test){
   $('#alarm-t').textContent=test===true?'Prueba de alarma':'¡Descanso terminado!';
   $('#alarm-p').textContent=test===true?'Si la oyes, está todo bien. Púlsala para parar.':(nx?'Siguiente: '+nx+'. La alarma sonará hasta que la pares.':'Vuelve a la barra. La alarma sonará hasta que la pares.');
   $('#alarm').hidden=false; $('#alarm-stop').focus();
-  takeWake(); ensureAudio(); alarmMode='el';
+  takeWake(); alarmMode='wa';
   try{ if(navigator.audioSession) navigator.audioSession.type=SET.mezcla?'transient':'playback'; }catch(e){}
   try{
-    alarmEl.muted=false; alarmEl.volume=1; alarmEl.src=alarmSrc; alarmEl.currentTime=0;
-    var p=alarmEl.play();
-    if(p&&p.catch) p.catch(function(){ alarmMode='wa'; alarmCycle(); });
+    if(!AC||AC.state==='closed'){ AC=mkAC(); alarmBuf=null; }
+    if(AC){
+      if(AC.state!=='running') AC.resume();
+      var go=function(){
+        if(!alarmBuf||alarmSrcNode) return;
+        try{ alarmSrcNode=AC.createBufferSource(); alarmSrcNode.buffer=alarmBuf; alarmSrcNode.loop=true; alarmSrcNode.connect(AC.destination); alarmSrcNode.start(0); alarmMode='buf'; }catch(e){ alarmSrcNode=null; alarmMode='wa'; }
+      };
+      if(alarmBuf) go(); else decodeSnd(AC,SET.sound,function(b){ alarmBuf=b; go(); });
+    }
   }catch(e){ alarmMode='wa'; }
   alarmCycle(); clearInterval(alarmLoop); alarmLoop=setInterval(alarmCycle,1500);
 }
 function releaseAudio(){
-  /* suelta por completo el audio para que iOS devuelva el control a Spotify */
-  [alarmEl,bgEl,prevEl].forEach(function(e){ try{ if(e){ e.pause(); e.removeAttribute('src'); e.load(); } }catch(x){} });
-  alarmEl=null; bgEl=null; prevEl=null;
+  /* cierra el audio por completo para que iOS devuelva el control a Spotify y no quede nada en el Centro de control */
+  try{ if(alarmSrcNode){ alarmSrcNode.stop(); alarmSrcNode.disconnect(); } }catch(e){}
+  alarmSrcNode=null;
+  try{ if(AC) AC.close(); }catch(e){}
+  AC=null; alarmBuf=null;
   try{ if(navigator.audioSession) navigator.audioSession.type='auto'; }catch(e){}
   try{ if('mediaSession' in navigator){ navigator.mediaSession.metadata=null; navigator.mediaSession.playbackState='none'; } }catch(e){}
 }
@@ -1576,7 +1593,7 @@ function renderPlanTools(){
 var planArm=null, pendingPlan=null, pendingBak=null;
 $('#plan-tools').addEventListener('click',function(ev){
   var t=ev.target.closest('button'); if(!t) return;
-  if(t.hasAttribute('data-snd')){ SET.sound=t.getAttribute('data-snd'); saveSet(); alarmEl=null; renderPlanTools(); previewSound(SET.sound); return; }
+  if(t.hasAttribute('data-snd')){ SET.sound=t.getAttribute('data-snd'); saveSet();  renderPlanTools(); previewSound(SET.sound); return; }
   if(t.hasAttribute('data-set')){ var k=t.getAttribute('data-set'); SET[k]=!SET[k]; saveSet(); if(k==='awake'){ if(SET.awake) takeWake(); else if(!timer) releaseWake(); } renderPlanTools(); return; }
   var a=t.getAttribute('data-pa'); if(!a) return;
   if(a==='plan') $('#f-plan').click();
