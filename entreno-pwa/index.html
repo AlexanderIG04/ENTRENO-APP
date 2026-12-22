@@ -490,6 +490,12 @@ body.barOn .fab{bottom:calc(90px + env(safe-area-inset-bottom,0px))}
 @media (prefers-reduced-motion:reduce){.fab.run img{animation:none}}
 
 .spot{width:100%;margin-top:10px}
+
+/* botón flotante de música, minimalista */
+.spotbtn{position:fixed;left:10px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:40;width:46px;height:46px;display:grid;place-items:center;padding:0;background:#0A0A0A;color:var(--gold);border:2px solid var(--gold);border-radius:50%;box-shadow:3px 3px 0 var(--sh);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.spotbtn:active{transform:scale(.92)}
+body.barOn .spotbtn{bottom:calc(94px + env(safe-area-inset-bottom,0px))}
+.spotbtn[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -607,6 +613,7 @@ body.barOn .fab{bottom:calc(90px + env(safe-area-inset-bottom,0px))}
   </div>
 </section>
 
+<button type="button" class="spotbtn" id="spot" aria-label="Abrir Spotify"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></button>
 <button type="button" class="fab" id="fab" aria-label="Descanso: abrir temporizador de Shiro"><img id="fab-img" alt="" draggable="false"><span id="fab-t">Descanso</span></button>
 
 <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-t">
@@ -752,7 +759,7 @@ function warmDone(s,w){ return warmList(s).filter(function(x){return w[x.it.id]}
 /* =====================================================================
    AJUSTES, BORRADOR Y SESIONES GUARDADAS
    ===================================================================== */
-var SET=Object.assign({mix:true,autoRest:true,awake:true,bgAudio:false,sound:'cuca',dismissed:{}},load(KEY_SET,{}));
+var SET=Object.assign({mezcla:false,autoRest:true,awake:true,bgAudio:false,sound:'cuca',dismissed:{}},load(KEY_SET,{}));
 function saveSet(){ store(KEY_SET,SET); }
 
 function defaultSession(){
@@ -1373,12 +1380,12 @@ function renderSheet(){
     var r=remaining(), pct=Math.min(100,100*(1-r/timer.total));
     box.innerHTML='<img class="sheet-shiro" src="'+IMG.rest+'" alt="">'+'<div class="big" id="big">'+fmtT(r)+'</div><div class="prog"><i id="prog" style="width:'+pct+'%"></i></div>'+
       '<div class="adj"><button type="button" data-ta="p30">+30 s</button><button type="button" class="danger" data-ta="cancel">Cancelar</button></div>'+
-      '<p class="note">Mantén la pantalla encendida. Cuando llegue a cero, la alarma suena hasta que la pares.</p>'+'<button type="button" class="secondary spot" data-ta="spotify">♫ Abrir Spotify</button>';
+      '<p class="note">Mantén la pantalla encendida. Cuando llegue a cero, la alarma suena hasta que la pares.</p>';
   } else {
     box.innerHTML='<img class="sheet-shiro" src="'+IMG.s0+'" alt="">'+'<div class="big" id="big">'+fmtT(restSel)+'</div>'+
       '<div class="adj"><button type="button" data-ta="m15">−15 s</button><button type="button" data-ta="p15">+15 s</button></div>'+
       '<div class="presets">'+PRESETS.map(function(s){return '<button type="button" data-ta="set" data-s="'+s+'" aria-pressed="'+(s===restSel)+'">'+fmtT(s)+'</button>'}).join('')+'</div>'+
-      '<button type="button" class="primary startbtn" data-ta="start">Empezar descanso</button>'+'<button type="button" class="secondary spot" data-ta="spotify">♫ Abrir Spotify</button>';
+      '<button type="button" class="primary startbtn" data-ta="start">Empezar descanso</button>';
   }
 }
 function openSheet(){ $('#sheet').hidden=false; renderSheet(); }
@@ -1418,7 +1425,7 @@ function startAlarm(test){
   $('#alarm-p').textContent=test===true?'Si la oyes, está todo bien. Púlsala para parar.':(nx?'Siguiente: '+nx+'. La alarma sonará hasta que la pares.':'Vuelve a la barra. La alarma sonará hasta que la pares.');
   $('#alarm').hidden=false; $('#alarm-stop').focus();
   takeWake(); ensureAudio(); alarmMode='el';
-  try{ if(navigator.audioSession) navigator.audioSession.type=SET.mix?'transient':'playback'; }catch(e){}
+  try{ if(navigator.audioSession) navigator.audioSession.type=SET.mezcla?'transient':'playback'; }catch(e){}
   try{
     alarmEl.muted=false; alarmEl.volume=1; alarmEl.src=alarmSrc; alarmEl.currentTime=0;
     var p=alarmEl.play();
@@ -1441,6 +1448,7 @@ function stopAlarm(){
   if(!SET.awake) releaseWake(); renderFab();
 }
 $('#fab').addEventListener('click',openSheet);
+$('#spot').addEventListener('click',function(){ location.href='spotify://'; });
 $('#sheet-x').addEventListener('click',closeSheet);
 $('#sheet').addEventListener('click',function(ev){
   if(ev.target===$('#sheet')){ closeSheet(); return; }
@@ -1514,7 +1522,7 @@ $('#save').addEventListener('click',function(){
 function openTab(w){
   $('#view-log').hidden=(w!=='log'); $('#view-plan').hidden=(w!=='plan'); $('#view-hist').hidden=(w!=='hist');
   ['log','plan','hist'].forEach(function(n){ $('#tab-'+n).setAttribute('aria-selected',String(n===w)); });
-  $('#fab').hidden=(w!=='log');
+  $('#fab').hidden=(w!=='log'); $('#spot').hidden=(w!=='log');
   if(w==='hist') renderHistory();
   if(w==='plan'){ renderPlanHead(); renderPlanBody(); renderPlanTools(); }
   if(w==='log'){ if(SET.awake&&Object.keys(draft.log).length) takeWake(); } else if(!timer) releaseWake();
@@ -1555,7 +1563,7 @@ function renderPlanTools(){
     (usingDefault?'':'<button type="button" class="secondary" data-pa="plan-reset">Volver al plan incluido</button>')+'</div>'+
     '<h3>Ajustes del entreno</h3>'+
     togHTML('autoRest','Descanso automático','Al marcar una serie como hecha, arranca la cuenta atrás del ejercicio.')+
-    togHTML('mix','Alarma por encima de la música','La música (Spotify, etc.) sigue sonando y la alarma se oye encima, sin pausarla. Si no oyes la alarma con el interruptor de silencio puesto, desactívalo.')+
+    togHTML('mezcla','Mezclar la alarma con la música','Desactivado (recomendado): al sonar la alarma se pausa la música y se reanuda al pararla. Activado: la música sigue sonando y la alarma suena encima (puede no oírse con el interruptor de silencio).')+
     togHTML('awake','Mantener la pantalla encendida','Evita que el iPhone se bloquee mientras entrenas, para que suene la alarma.')+
     togHTML('bgAudio','Alarma con pantalla bloqueada (experimental)','Mantiene un audio silencioso durante el descanso. Puede no funcionar en todos los iPhone: pruébalo antes.')+
     '<h3>Sonido de la alarma</h3><p class="note" style="margin-top:0">Toca uno para oírlo y elegirlo.</p><div class="chips" style="grid-template-columns:1fr 1fr">'+SNDNAMES.map(function(x){return '<button type="button" data-snd="'+x[0]+'" aria-pressed="'+(SET.sound===x[0])+'" style="font-size:16px">'+x[1]+'</button>'}).join('')+'</div>'+
