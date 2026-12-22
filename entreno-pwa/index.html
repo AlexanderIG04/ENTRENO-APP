@@ -488,6 +488,8 @@ body.barOn .fab{bottom:calc(90px + env(safe-area-inset-bottom,0px))}
 .fab.run img{animation:bob 1s ease-in-out infinite}
 .pm{background:#fff}.pm img{object-fit:contain;padding:2px}
 @media (prefers-reduced-motion:reduce){.fab.run img{animation:none}}
+
+.spot{width:100%;margin-top:10px}
 </style>
 </head>
 <body>
@@ -750,7 +752,7 @@ function warmDone(s,w){ return warmList(s).filter(function(x){return w[x.it.id]}
 /* =====================================================================
    AJUSTES, BORRADOR Y SESIONES GUARDADAS
    ===================================================================== */
-var SET=Object.assign({autoRest:true,awake:true,bgAudio:false,sound:'cuca',dismissed:{}},load(KEY_SET,{}));
+var SET=Object.assign({mix:true,autoRest:true,awake:true,bgAudio:false,sound:'cuca',dismissed:{}},load(KEY_SET,{}));
 function saveSet(){ store(KEY_SET,SET); }
 
 function defaultSession(){
@@ -1323,7 +1325,6 @@ function previewSound(id){
   try{ if(prevEl) prevEl.pause(); prevEl=new Audio(wavUrl(soundSeq(id),0.9)); prevEl.play(); }catch(e){}
 }
 function ensureAudio(){
-  try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
   if(!alarmEl){
     alarmSrc=wavUrl(soundSeq(SET.sound),0.95); alarmEl=new Audio(wavUrl([[0,.3]],0)); alarmEl.loop=true; alarmEl.preload='auto';
     bgEl=new Audio(wavUrl([[0,1]],0)); bgEl.loop=true; bgEl.preload='auto';
@@ -1372,12 +1373,12 @@ function renderSheet(){
     var r=remaining(), pct=Math.min(100,100*(1-r/timer.total));
     box.innerHTML='<img class="sheet-shiro" src="'+IMG.rest+'" alt="">'+'<div class="big" id="big">'+fmtT(r)+'</div><div class="prog"><i id="prog" style="width:'+pct+'%"></i></div>'+
       '<div class="adj"><button type="button" data-ta="p30">+30 s</button><button type="button" class="danger" data-ta="cancel">Cancelar</button></div>'+
-      '<p class="note">Mantén la pantalla encendida. Cuando llegue a cero, la alarma suena hasta que la pares.</p>';
+      '<p class="note">Mantén la pantalla encendida. Cuando llegue a cero, la alarma suena hasta que la pares.</p>'+'<button type="button" class="secondary spot" data-ta="spotify">♫ Abrir Spotify</button>';
   } else {
     box.innerHTML='<img class="sheet-shiro" src="'+IMG.s0+'" alt="">'+'<div class="big" id="big">'+fmtT(restSel)+'</div>'+
       '<div class="adj"><button type="button" data-ta="m15">−15 s</button><button type="button" data-ta="p15">+15 s</button></div>'+
       '<div class="presets">'+PRESETS.map(function(s){return '<button type="button" data-ta="set" data-s="'+s+'" aria-pressed="'+(s===restSel)+'">'+fmtT(s)+'</button>'}).join('')+'</div>'+
-      '<button type="button" class="primary startbtn" data-ta="start">Empezar descanso</button>';
+      '<button type="button" class="primary startbtn" data-ta="start">Empezar descanso</button>'+'<button type="button" class="secondary spot" data-ta="spotify">♫ Abrir Spotify</button>';
   }
 }
 function openSheet(){ $('#sheet').hidden=false; renderSheet(); }
@@ -1417,6 +1418,7 @@ function startAlarm(test){
   $('#alarm-p').textContent=test===true?'Si la oyes, está todo bien. Púlsala para parar.':(nx?'Siguiente: '+nx+'. La alarma sonará hasta que la pares.':'Vuelve a la barra. La alarma sonará hasta que la pares.');
   $('#alarm').hidden=false; $('#alarm-stop').focus();
   takeWake(); ensureAudio(); alarmMode='el';
+  try{ if(navigator.audioSession) navigator.audioSession.type=SET.mix?'transient':'playback'; }catch(e){}
   try{
     alarmEl.muted=false; alarmEl.volume=1; alarmEl.src=alarmSrc; alarmEl.currentTime=0;
     var p=alarmEl.play();
@@ -1424,9 +1426,16 @@ function startAlarm(test){
   }catch(e){ alarmMode='wa'; }
   alarmCycle(); clearInterval(alarmLoop); alarmLoop=setInterval(alarmCycle,1500);
 }
+function releaseAudio(){
+  /* suelta por completo el audio para que iOS devuelva el control a Spotify */
+  [alarmEl,bgEl,prevEl].forEach(function(e){ try{ if(e){ e.pause(); e.removeAttribute('src'); e.load(); } }catch(x){} });
+  alarmEl=null; bgEl=null; prevEl=null;
+  try{ if(navigator.audioSession) navigator.audioSession.type='auto'; }catch(e){}
+  try{ if('mediaSession' in navigator){ navigator.mediaSession.metadata=null; navigator.mediaSession.playbackState='none'; } }catch(e){}
+}
 function stopAlarm(){
   clearInterval(alarmLoop); alarmLoop=null;
-  try{ if(alarmEl) alarmEl.pause(); }catch(e){}
+  releaseAudio();
   $('#alarm').hidden=true;
   try{ if(navigator.vibrate) navigator.vibrate(0); }catch(e){}
   if(!SET.awake) releaseWake(); renderFab();
@@ -1437,6 +1446,7 @@ $('#sheet').addEventListener('click',function(ev){
   if(ev.target===$('#sheet')){ closeSheet(); return; }
   var b=ev.target.closest('button[data-ta]'); if(!b) return;
   var a=b.getAttribute('data-ta');
+  if(a==='spotify'){ location.href='spotify://'; return; }
   if(a==='m15') restSel=Math.max(15,restSel-15);
   else if(a==='p15') restSel=Math.min(900,restSel+15);
   else if(a==='set') restSel=+b.getAttribute('data-s');
@@ -1545,6 +1555,7 @@ function renderPlanTools(){
     (usingDefault?'':'<button type="button" class="secondary" data-pa="plan-reset">Volver al plan incluido</button>')+'</div>'+
     '<h3>Ajustes del entreno</h3>'+
     togHTML('autoRest','Descanso automático','Al marcar una serie como hecha, arranca la cuenta atrás del ejercicio.')+
+    togHTML('mix','Alarma por encima de la música','La música (Spotify, etc.) sigue sonando y la alarma se oye encima, sin pausarla. Si no oyes la alarma con el interruptor de silencio puesto, desactívalo.')+
     togHTML('awake','Mantener la pantalla encendida','Evita que el iPhone se bloquee mientras entrenas, para que suene la alarma.')+
     togHTML('bgAudio','Alarma con pantalla bloqueada (experimental)','Mantiene un audio silencioso durante el descanso. Puede no funcionar en todos los iPhone: pruébalo antes.')+
     '<h3>Sonido de la alarma</h3><p class="note" style="margin-top:0">Toca uno para oírlo y elegirlo.</p><div class="chips" style="grid-template-columns:1fr 1fr">'+SNDNAMES.map(function(x){return '<button type="button" data-snd="'+x[0]+'" aria-pressed="'+(SET.sound===x[0])+'" style="font-size:16px">'+x[1]+'</button>'}).join('')+'</div>'+
